@@ -1,0 +1,83 @@
+# OpenProject Community Edition: project management with work packages, Gantt charts, boards (Scrum/Kanban), backlogs,
+# time and cost tracking, wiki and meetings.   UI + API v3: http://localhost:8162   Login: admin / Password123
+# Requires the PostgreSQL stack (openproject-db-init creates the role and database); email goes to Mailpit.
+# The all-in-one image runs web, worker, cron, memcached and its Caddy proxy under supervisord; with DATABASE_URL
+# pointing at another host its bundled PostgreSQL is not started. Migrations and seeding run on every start.
+services:
+  openproject-db-init:
+    image: ${OPENPROJECT_DB_INIT_IMAGE:-postgres:18}
+    container_name: openproject-db-init
+    restart: "no"
+    environment:
+      PGHOST: postgresql
+      PGUSER: ${OPENPROJECT_DB_ADMIN_USER:-user@user.com}
+      PGPASSWORD: ${OPENPROJECT_DB_ADMIN_PASSWORD:-Password123}
+      DB_NAME: ${OPENPROJECT_DB_NAME:-openproject}
+      DB_USER: ${OPENPROJECT_DB_USER:-openproject}
+      DB_PASSWORD: ${OPENPROJECT_DB_PASSWORD:-Password123}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        for i in $$(seq 30); do pg_isready -q -d postgres && break; echo "waiting for postgresql (start Databases/PostgreSQL)"; sleep 2; done
+        psql -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='$$DB_USER'" | grep -q 1 \
+          || psql -d postgres -c "CREATE ROLE \"$$DB_USER\" LOGIN PASSWORD '$$DB_PASSWORD'"
+        psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$DB_NAME'" | grep -q 1 \
+          && echo "database $$DB_NAME exists" \
+          || psql -d postgres -c "CREATE DATABASE \"$$DB_NAME\" OWNER \"$$DB_USER\" ENCODING 'UTF8'"
+    networks:
+      GroupNetwork:
+        ipv4_address: ${OPENPROJECT_DB_INIT_IP:-172.20.29.50}
+  openproject:
+    image: openproject/openproject:${OPENPROJECT_VERSION:-18}
+    container_name: openproject
+    restart: unless-stopped
+    depends_on:
+      openproject-db-init:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgres://${OPENPROJECT_DB_USER:-openproject}:${OPENPROJECT_DB_PASSWORD:-Password123}@postgresql:5432/${OPENPROJECT_DB_NAME:-openproject}?pool=20&encoding=unicode&reconnect=true
+      SECRET_KEY_BASE: ${OPENPROJECT_SECRET_KEY_BASE:-local-dev-openproject-secret-key-base-change-me-0001}
+      # Host name (with port) as the browser sees it; also used for the collaborative-editing websocket URL
+      OPENPROJECT_HOST__NAME: localhost:${OPENPROJECT_PORT:-8162}
+      OPENPROJECT_HTTPS: "false"
+      OPENPROJECT_DEFAULT__LANGUAGE: ${OPENPROJECT_LANGUAGE:-en}
+      # Admin created on an empty database (login is always "admin"); no forced password change
+      OPENPROJECT_SEED__ADMIN__USER__PASSWORD: ${OPENPROJECT_ADMIN_PASSWORD:-Password123}
+      OPENPROJECT_SEED__ADMIN__USER__PASSWORD__RESET: "false"
+      OPENPROJECT_SEED__ADMIN__USER__MAIL: ${OPENPROJECT_ADMIN_EMAIL:-admin@example.com}
+      OPENPROJECT_EMAIL__DELIVERY__METHOD: smtp
+      OPENPROJECT_SMTP__ADDRESS: mailpit
+      OPENPROJECT_SMTP__PORT: "1025"
+      OPENPROJECT_SMTP__DOMAIN: localhost
+      OPENPROJECT_SMTP__ENABLE__STARTTLS__AUTO: "false"
+      OPENPROJECT_MAIL__FROM: ${OPENPROJECT_MAIL_FROM:-openproject@example.com}
+      TZ: ${OPENPROJECT_TZ:-America/New_York}
+    volumes:
+      - openproject_assets:/var/openproject/assets
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/health_checks/default"]
+      interval: 20s
+      timeout: 10s
+      retries: 30
+      start_period: 180s
+    networks:
+      GroupNetwork:
+        ipv4_address: ${OPENPROJECT_IP:-172.20.29.51}
+        aliases:
+          - openproject
+    ports:
+      - "${OPENPROJECT_PORT:-8162}:80" # UI + API v3 (bundled Caddy proxy)
+volumes:
+  openproject_assets:
+    name: openproject_assets
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ROOT_VOLUME_DIR:?run CreateVolumes.bat or CreateVolumes.sh first}/docker/volumes/Collaboration/OpenProject/assets
+networks:
+  GroupNetwork:
+    driver: bridge
+    external: true

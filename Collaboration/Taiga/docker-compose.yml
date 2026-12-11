@@ -1,0 +1,240 @@
+# Taiga: agile project management for Scrum and Kanban (backlog, sprints, user stories, tasks, issues, epics, wiki).
+# UI: http://localhost:8163   Login: admin / Password123   Django admin: http://localhost:8163/admin/
+# Requires the PostgreSQL stack (taiga-db-init creates the role and database); email goes to Mailpit.
+# Mirrors taiga-docker: back (API, runs migrations on start), async (Celery), front, events (websockets), protected
+# (signed attachment URLs) and an nginx gateway. One own RabbitMQ 3.13 (taiga-mq) serves both the Celery and the
+# events vhost "taiga"; it carries the aliases taiga-async-rabbitmq / taiga-events-rabbitmq that Taiga's images use.
+# taiga-init creates the superuser on an empty database.
+x-taiga-back-env: &taiga-back-env
+  POSTGRES_DB: ${TAIGA_DB_NAME:-taiga}
+  POSTGRES_USER: ${TAIGA_DB_USER:-taiga}
+  POSTGRES_PASSWORD: ${TAIGA_DB_PASSWORD:-Password123}
+  POSTGRES_HOST: postgresql
+  POSTGRES_PORT: "5432"
+  TAIGA_SECRET_KEY: ${TAIGA_SECRET_KEY:-local-dev-taiga-secret-key-change-me-0001}
+  TAIGA_SITES_SCHEME: http
+  TAIGA_SITES_DOMAIN: localhost:${TAIGA_PORT:-8163}
+  TAIGA_SUBPATH: ""
+  EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+  DEFAULT_FROM_EMAIL: ${TAIGA_MAIL_FROM:-taiga@example.com}
+  EMAIL_HOST: mailpit
+  EMAIL_PORT: "1025"
+  EMAIL_HOST_USER: ""
+  EMAIL_HOST_PASSWORD: ""
+  EMAIL_USE_TLS: "False"
+  EMAIL_USE_SSL: "False"
+  RABBITMQ_USER: ${TAIGA_MQ_USER:-taiga}
+  RABBITMQ_PASS: ${TAIGA_MQ_PASSWORD:-Password123}
+  PUBLIC_REGISTER_ENABLED: ${TAIGA_PUBLIC_REGISTER:-False}
+  ENABLE_TELEMETRY: "False"
+x-taiga-back-volumes: &taiga-back-volumes
+  - taiga_static:/taiga-back/static
+  - taiga_media:/taiga-back/media
+services:
+  taiga-db-init:
+    image: ${TAIGA_DB_INIT_IMAGE:-postgres:18}
+    container_name: taiga-db-init
+    restart: "no"
+    environment:
+      PGHOST: postgresql
+      PGUSER: ${TAIGA_DB_ADMIN_USER:-user@user.com}
+      PGPASSWORD: ${TAIGA_DB_ADMIN_PASSWORD:-Password123}
+      DB_NAME: ${TAIGA_DB_NAME:-taiga}
+      DB_USER: ${TAIGA_DB_USER:-taiga}
+      DB_PASSWORD: ${TAIGA_DB_PASSWORD:-Password123}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        for i in $$(seq 30); do pg_isready -q -d postgres && break; echo "waiting for postgresql (start Databases/PostgreSQL)"; sleep 2; done
+        psql -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='$$DB_USER'" | grep -q 1 \
+          || psql -d postgres -c "CREATE ROLE \"$$DB_USER\" LOGIN PASSWORD '$$DB_PASSWORD'"
+        psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$DB_NAME'" | grep -q 1 \
+          && echo "database $$DB_NAME exists" \
+          || psql -d postgres -c "CREATE DATABASE \"$$DB_NAME\" OWNER \"$$DB_USER\" ENCODING 'UTF8'"
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_DB_INIT_IP:-172.20.29.60}
+  taiga-mq:
+    # Celery broker + events bus. Pinned to 3.13 (as in Plane): RabbitMQ 4.x refuses Celery's transient control queues
+    image: rabbitmq:${TAIGA_MQ_VERSION:-3.13-alpine}
+    container_name: taiga-mq
+    hostname: taiga-mq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${TAIGA_MQ_USER:-taiga}
+      RABBITMQ_DEFAULT_PASS: ${TAIGA_MQ_PASSWORD:-Password123}
+      RABBITMQ_DEFAULT_VHOST: taiga
+    volumes:
+      - taiga_mq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_MQ_IP:-172.20.29.61}
+        aliases:
+          - taiga-mq
+          - taiga-async-rabbitmq
+          - taiga-events-rabbitmq
+  taiga-back:
+    image: taigaio/taiga-back:${TAIGA_BACK_VERSION:-6.10.2}
+    container_name: taiga-back
+    restart: unless-stopped
+    depends_on:
+      taiga-db-init:
+        condition: service_completed_successfully
+      taiga-mq:
+        condition: service_healthy
+    environment: *taiga-back-env
+    volumes: *taiga-back-volumes
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_BACK_IP:-172.20.29.62}
+        aliases:
+          - taiga-back
+  taiga-async:
+    image: taigaio/taiga-back:${TAIGA_BACK_VERSION:-6.10.2}
+    container_name: taiga-async
+    restart: unless-stopped
+    entrypoint: ["/taiga-back/docker/async_entrypoint.sh"]
+    depends_on:
+      taiga-back:
+        condition: service_healthy
+    environment: *taiga-back-env
+    volumes: *taiga-back-volumes
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_ASYNC_IP:-172.20.29.63}
+        aliases:
+          - taiga-async
+  taiga-front:
+    image: taigaio/taiga-front:${TAIGA_FRONT_VERSION:-6.10.3}
+    container_name: taiga-front
+    restart: unless-stopped
+    environment:
+      TAIGA_URL: http://localhost:${TAIGA_PORT:-8163}
+      TAIGA_WEBSOCKETS_URL: ws://localhost:${TAIGA_PORT:-8163}
+      TAIGA_SUBPATH: ""
+      PUBLIC_REGISTER_ENABLED: ${TAIGA_PUBLIC_REGISTER:-False}
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_FRONT_IP:-172.20.29.64}
+        aliases:
+          - taiga-front
+  taiga-events:
+    image: taigaio/taiga-events:${TAIGA_EVENTS_VERSION:-6.10.0}
+    container_name: taiga-events
+    restart: unless-stopped
+    depends_on:
+      taiga-mq:
+        condition: service_healthy
+    environment:
+      RABBITMQ_USER: ${TAIGA_MQ_USER:-taiga}
+      RABBITMQ_PASS: ${TAIGA_MQ_PASSWORD:-Password123}
+      TAIGA_SECRET_KEY: ${TAIGA_SECRET_KEY:-local-dev-taiga-secret-key-change-me-0001}
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_EVENTS_IP:-172.20.29.65}
+        aliases:
+          - taiga-events
+  taiga-protected:
+    image: taigaio/taiga-protected:${TAIGA_PROTECTED_VERSION:-6.10.1}
+    container_name: taiga-protected
+    restart: unless-stopped
+    environment:
+      MAX_AGE: ${TAIGA_ATTACHMENTS_MAX_AGE:-360}
+      SECRET_KEY: ${TAIGA_SECRET_KEY:-local-dev-taiga-secret-key-change-me-0001}
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_PROTECTED_IP:-172.20.29.66}
+        aliases:
+          - taiga-protected
+  taiga-gateway:
+    image: nginx:${TAIGA_GATEWAY_VERSION:-1.30-alpine}
+    container_name: taiga-gateway
+    restart: unless-stopped
+    depends_on:
+      taiga-back:
+        condition: service_healthy
+      taiga-front:
+        condition: service_started
+      taiga-events:
+        condition: service_started
+      taiga-protected:
+        condition: service_started
+    volumes:
+      - ./config/taiga.conf:/etc/nginx/conf.d/default.conf:ro
+      - taiga_static:/taiga/static:ro
+      - taiga_media:/taiga/media:ro
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_GATEWAY_IP:-172.20.29.67}
+        aliases:
+          - taiga
+    ports:
+      - "${TAIGA_PORT:-8163}:80" # UI, API (/api/v1), Django admin (/admin), websockets (/events)
+  taiga-init:
+    image: taigaio/taiga-back:${TAIGA_BACK_VERSION:-6.10.2}
+    container_name: taiga-init
+    restart: "no"
+    depends_on:
+      taiga-back:
+        condition: service_healthy
+    environment:
+      <<: *taiga-back-env
+      CELERY_ENABLED: "False"
+      ADMIN_USER: ${TAIGA_ADMIN_USER:-admin}
+      ADMIN_EMAIL: ${TAIGA_ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${TAIGA_ADMIN_PASSWORD:-Password123}
+    entrypoint: ["python", "manage.py", "shell", "-c"]
+    command:
+      - |
+        import os
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        name = os.environ["ADMIN_USER"]
+        if User.objects.filter(username=name).exists():
+            print("superuser " + name + " exists")
+        else:
+            User.objects.create_superuser(name, os.environ["ADMIN_EMAIL"], os.environ["ADMIN_PASSWORD"])
+            print("created superuser " + name)
+    networks:
+      GroupNetwork:
+        ipv4_address: ${TAIGA_INIT_IP:-172.20.29.68}
+volumes:
+  taiga_static:
+    name: taiga_static
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ROOT_VOLUME_DIR:?run CreateVolumes.bat or CreateVolumes.sh first}/docker/volumes/Collaboration/Taiga/static
+  taiga_media:
+    name: taiga_media
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ROOT_VOLUME_DIR:?run CreateVolumes.bat or CreateVolumes.sh first}/docker/volumes/Collaboration/Taiga/media
+  taiga_mq:
+    name: taiga_mq
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ROOT_VOLUME_DIR:?run CreateVolumes.bat or CreateVolumes.sh first}/docker/volumes/Collaboration/Taiga/mq
+networks:
+  GroupNetwork:
+    driver: bridge
+    external: true

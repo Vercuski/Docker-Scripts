@@ -1,0 +1,126 @@
+# Redmine: classic issue tracker and project manager (trackers, workflows, custom fields, Gantt, calendar, time
+# tracking, wiki, forums, repository browser, REST API).   UI + REST API: http://localhost:8164   Login: admin / Password123
+# Requires the PostgreSQL stack (redmine-db-init creates the role and database); email goes to Mailpit.
+# The image runs db:migrate on start. redmine-init loads Redmine's default trackers/statuses/roles (English) on an
+# empty database, sets the admin password (no forced change) and enables the REST API.
+services:
+  redmine-db-init:
+    image: ${REDMINE_DB_INIT_IMAGE:-postgres:18}
+    container_name: redmine-db-init
+    restart: "no"
+    environment:
+      PGHOST: postgresql
+      PGUSER: ${REDMINE_DB_ADMIN_USER:-user@user.com}
+      PGPASSWORD: ${REDMINE_DB_ADMIN_PASSWORD:-Password123}
+      DB_NAME: ${REDMINE_DB_NAME:-redmine}
+      DB_USER: ${REDMINE_DB_USER:-redmine}
+      DB_PASSWORD: ${REDMINE_DB_PASSWORD:-Password123}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        for i in $$(seq 30); do pg_isready -q -d postgres && break; echo "waiting for postgresql (start Databases/PostgreSQL)"; sleep 2; done
+        psql -d postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='$$DB_USER'" | grep -q 1 \
+          || psql -d postgres -c "CREATE ROLE \"$$DB_USER\" LOGIN PASSWORD '$$DB_PASSWORD'"
+        psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$$DB_NAME'" | grep -q 1 \
+          && echo "database $$DB_NAME exists" \
+          || psql -d postgres -c "CREATE DATABASE \"$$DB_NAME\" OWNER \"$$DB_USER\" ENCODING 'UTF8'"
+    networks:
+      GroupNetwork:
+        ipv4_address: ${REDMINE_DB_INIT_IP:-172.20.29.70}
+  redmine:
+    image: redmine:${REDMINE_VERSION:-7.0}
+    container_name: redmine
+    restart: unless-stopped
+    depends_on:
+      redmine-db-init:
+        condition: service_completed_successfully
+    # The image's entrypoint chowns everything under config/, so configuration.yml (SMTP to Mailpit) is copied in
+    # from a read-only mount rather than mounted there directly.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        cp /docker-config/configuration.yml /usr/src/redmine/config/configuration.yml
+        exec /docker-entrypoint.sh rails server -b 0.0.0.0
+    environment: &redmine-env
+      REDMINE_DB_POSTGRES: postgresql
+      REDMINE_DB_PORT: "5432"
+      REDMINE_DB_DATABASE: ${REDMINE_DB_NAME:-redmine}
+      REDMINE_DB_USERNAME: ${REDMINE_DB_USER:-redmine}
+      REDMINE_DB_PASSWORD: ${REDMINE_DB_PASSWORD:-Password123}
+      REDMINE_SECRET_KEY_BASE: ${REDMINE_SECRET_KEY_BASE:-local-dev-redmine-secret-key-base-change-me-0001}
+      REDMINE_MAIL_FROM: ${REDMINE_MAIL_FROM:-redmine@example.com}
+      TZ: ${REDMINE_TZ:-America/New_York}
+    volumes:
+      - redmine_files:/usr/src/redmine/files
+      - ./config/configuration.yml:/docker-config/configuration.yml:ro
+    healthcheck:
+      test: ["CMD", "ruby", "-rnet/http", "-e", "exit Net::HTTP.get_response(URI('http://localhost:3000/login')).is_a?(Net::HTTPSuccess) ? 0 : 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+    networks:
+      GroupNetwork:
+        ipv4_address: ${REDMINE_IP:-172.20.29.71}
+        aliases:
+          - redmine
+    ports:
+      - "${REDMINE_PORT:-8164}:3000" # UI + REST API
+  redmine-init:
+    image: redmine:${REDMINE_VERSION:-7.0}
+    container_name: redmine-init
+    restart: "no"
+    depends_on:
+      redmine:
+        condition: service_healthy
+    environment:
+      <<: *redmine-env
+      # Migrations already ran in the redmine container
+      REDMINE_NO_DB_MIGRATE: "1"
+      ADMIN_PASSWORD: ${REDMINE_ADMIN_PASSWORD:-Password123}
+      ADMIN_EMAIL: ${REDMINE_ADMIN_EMAIL:-admin@example.com}
+      DEFAULT_DATA_LANG: ${REDMINE_DEFAULT_DATA_LANG:-en}
+      HOST_NAME: localhost:${REDMINE_PORT:-8164}
+    command:
+      - rails
+      - runner
+      - |
+        if Redmine::DefaultData::Loader.no_data?
+          Redmine::DefaultData::Loader.load(ENV['DEFAULT_DATA_LANG'])
+          puts 'loaded default data (' + ENV['DEFAULT_DATA_LANG'] + ')'
+        else
+          puts 'default data already present'
+        end
+        admin = User.find_by_login('admin')
+        unless admin.check_password?(ENV['ADMIN_PASSWORD']) && !admin.must_change_passwd?
+          admin.password = ENV['ADMIN_PASSWORD']
+          admin.password_confirmation = ENV['ADMIN_PASSWORD']
+          admin.mail = ENV['ADMIN_EMAIL']
+          admin.must_change_passwd = false
+          admin.save!
+          puts 'admin password set'
+        end
+        Setting.rest_api_enabled = '1'
+        Setting.host_name = ENV['HOST_NAME']
+        Setting.mail_from = ENV['REDMINE_MAIL_FROM']
+        puts 'REST API enabled, host name ' + ENV['HOST_NAME']
+    volumes:
+      - redmine_files:/usr/src/redmine/files
+    networks:
+      GroupNetwork:
+        ipv4_address: ${REDMINE_INIT_IP:-172.20.29.72}
+volumes:
+  redmine_files:
+    name: redmine_files
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ROOT_VOLUME_DIR:?run CreateVolumes.bat or CreateVolumes.sh first}/docker/volumes/Collaboration/Redmine/files
+networks:
+  GroupNetwork:
+    driver: bridge
+    external: true

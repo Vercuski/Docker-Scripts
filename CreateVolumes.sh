@@ -106,6 +106,13 @@ mkdir -p "$ROOT/docker/volumes/Collaboration/Mattermost/client-plugins"
 mkdir -p "$ROOT/docker/volumes/Collaboration/RocketChat/mongo"
 mkdir -p "$ROOT/docker/volumes/Collaboration/Plane/uploads"
 mkdir -p "$ROOT/docker/volumes/Collaboration/Plane/mq"
+mkdir -p "$ROOT/docker/volumes/Collaboration/OpenProject/assets"
+mkdir -p "$ROOT/docker/volumes/Collaboration/Taiga/static"
+mkdir -p "$ROOT/docker/volumes/Collaboration/Taiga/media"
+mkdir -p "$ROOT/docker/volumes/Collaboration/Taiga/mq"
+mkdir -p "$ROOT/docker/volumes/Collaboration/Redmine/files"
+mkdir -p "$ROOT/docker/volumes/Collaboration/Leantime/userfiles"
+mkdir -p "$ROOT/docker/volumes/Collaboration/Leantime/public-userfiles"
 mkdir -p "$ROOT/docker/volumes/DataIntegration/NiFi/conf"
 mkdir -p "$ROOT/docker/volumes/DataIntegration/NiFi/content"
 mkdir -p "$ROOT/docker/volumes/DataIntegration/NiFi/database"
@@ -256,6 +263,7 @@ if [ "$(uname -s)" = "Linux" ] && [ "${SKIP_CHOWN:-0}" != "1" ]; then
   own 1000:1000   CI-CD/TeamCity/data CI-CD/TeamCity/logs CI-CD/Woodpecker/data                  # teamcity, woodpecker
   own 2000:2000   Collaboration/Mattermost/config Collaboration/Mattermost/data Collaboration/Mattermost/plugins Collaboration/Mattermost/client-plugins  # mattermost
   own 10001:10001 Collaboration/Plane/uploads                                                     # rustfs (plane-minio)
+  own 1000:0      Collaboration/Leantime/userfiles Collaboration/Leantime/public-userfiles          # leantime (www-data)
   own 1000:0      CodeAnalysis/DependencyTrack/data                                               # dtrack
   own 1001:1337   CodeAnalysis/DefectDojo/media                                                   # defectdojo
   own 1000:1000   CodeAnalysis/SonarQube/data CodeAnalysis/SonarQube/extensions CodeAnalysis/SonarQube/logs

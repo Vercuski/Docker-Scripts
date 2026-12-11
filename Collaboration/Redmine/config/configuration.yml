@@ -1,0 +1,10 @@
+# Redmine configuration.yml - copied into /usr/src/redmine/config/ when the redmine container starts.
+# Outgoing email goes to the Mailpit stack (UI http://localhost:8025). Restart the container after editing.
+default:
+  email_delivery:
+    delivery_method: :smtp
+    smtp_settings:
+      address: mailpit
+      port: 1025
+      domain: localhost
+      enable_starttls_auto: false

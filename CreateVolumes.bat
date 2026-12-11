@@ -115,6 +115,13 @@ call :mk Collaboration\Mattermost\client-plugins
 call :mk Collaboration\RocketChat\mongo
 call :mk Collaboration\Plane\uploads
 call :mk Collaboration\Plane\mq
+call :mk Collaboration\OpenProject\assets
+call :mk Collaboration\Taiga\static
+call :mk Collaboration\Taiga\media
+call :mk Collaboration\Taiga\mq
+call :mk Collaboration\Redmine\files
+call :mk Collaboration\Leantime\userfiles
+call :mk Collaboration\Leantime\public-userfiles
 call :mk DataIntegration\NiFi\conf
 call :mk DataIntegration\NiFi\content
 call :mk DataIntegration\NiFi\database

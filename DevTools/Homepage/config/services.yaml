@@ -138,6 +138,26 @@
         description: ":8156"
         server: local
         container: plane-proxy
+    - "OpenProject":
+        href: "http://localhost:8162/"
+        description: ":8162"
+        server: local
+        container: openproject
+    - "Taiga":
+        href: "http://localhost:8163/"
+        description: ":8163"
+        server: local
+        container: taiga-gateway
+    - "Redmine":
+        href: "http://localhost:8164/"
+        description: ":8164"
+        server: local
+        container: redmine
+    - "Leantime":
+        href: "http://localhost:8165/"
+        description: ":8165"
+        server: local
+        container: leantime
 - "Containerization":
     - "Docker Registry / UI":
         href: "http://localhost:5001/"

@@ -13,6 +13,8 @@ services:
       - '--web.enable-lifecycle'
       # Lets Tempo's metrics-generator push span metrics / service graphs (Observability/OpenTelemetry)
       - '--web.enable-remote-write-receiver'
+      # Accepts OTLP metrics pushed directly from apps at /api/v1/otlp/v1/metrics
+      - '--web.enable-otlp-receiver'
     networks:
       GroupNetwork:
         ipv4_address: ${PROMETHEUS_IP:-172.20.11.30}

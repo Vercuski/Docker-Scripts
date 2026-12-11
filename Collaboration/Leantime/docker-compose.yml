@@ -1,0 +1,114 @@
+# Leantime: project management for small teams (to-dos, Kanban/table/list views, milestones and Gantt timeline,
+# goals, idea boards, timesheets, retrospectives, docs).   UI: http://localhost:8165   Login: admin@example.com / Password123
+# Requires the MariaDB stack (leantime-db-init creates the user and database); email goes to Mailpit.
+# leantime-init runs Leantime's console installer/migrations (bin/leantime db:migrate) with the admin from .env, so
+# the web installer is skipped; on an installed database it only applies pending migrations.
+x-leantime-env: &leantime-env
+  LEAN_APP_URL: http://localhost:${LEANTIME_PORT:-8165}
+  LEAN_SITENAME: ${LEANTIME_SITENAME:-Leantime}
+  LEAN_LANGUAGE: ${LEANTIME_LANGUAGE:-en-US}
+  LEAN_DEFAULT_TIMEZONE: ${LEANTIME_TZ:-America/New_York}
+  LEAN_DB_HOST: mariadb
+  LEAN_DB_PORT: "3306"
+  LEAN_DB_DATABASE: ${LEANTIME_DB_NAME:-leantime}
+  LEAN_DB_USER: ${LEANTIME_DB_USER:-leantime}
+  LEAN_DB_PASSWORD: ${LEANTIME_DB_PASSWORD:-Password123}
+  LEAN_SESSION_PASSWORD: ${LEANTIME_SESSION_PASSWORD:-local-dev-leantime-session-salt-change-me-0001}
+  LEAN_SESSION_SECURE: "false"
+  LEAN_EMAIL_RETURN: ${LEANTIME_MAIL_FROM:-leantime@example.com}
+  LEAN_EMAIL_USE_SMTP: "true"
+  LEAN_EMAIL_SMTP_HOSTS: mailpit
+  LEAN_EMAIL_SMTP_PORT: "1025"
+  LEAN_EMAIL_SMTP_AUTH: "false"
+  LEAN_EMAIL_SMTP_AUTO_TLS: "false"
+  LEAN_EMAIL_SMTP_SECURE: ""
+services:
+  leantime-db-init:
+    image: ${LEANTIME_DB_INIT_IMAGE:-mariadb:11}
+    container_name: leantime-db-init
+    restart: "no"
+    environment:
+      MYSQL_PWD: ${LEANTIME_DB_ADMIN_PASSWORD:-Password123}
+      DB_NAME: ${LEANTIME_DB_NAME:-leantime}
+      DB_USER: ${LEANTIME_DB_USER:-leantime}
+      DB_PASSWORD: ${LEANTIME_DB_PASSWORD:-Password123}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        for i in $$(seq 30); do mariadb -h mariadb -u root -e "SELECT 1" >/dev/null 2>&1 && break; echo "waiting for mariadb (start Databases/MariaDb)"; sleep 2; done
+        mariadb -h mariadb -u root -e "CREATE DATABASE IF NOT EXISTS \`$$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER IF NOT EXISTS '$$DB_USER'@'%' IDENTIFIED BY '$$DB_PASSWORD';
+          GRANT ALL PRIVILEGES ON \`$$DB_NAME\`.* TO '$$DB_USER'@'%'; FLUSH PRIVILEGES;"
+        echo "database $$DB_NAME ready"
+    networks:
+      GroupNetwork:
+        ipv4_address: ${LEANTIME_DB_INIT_IP:-172.20.29.80}
+  leantime-init:
+    image: leantime/leantime:${LEANTIME_VERSION:-3.17.0}
+    container_name: leantime-init
+    restart: "no"
+    depends_on:
+      leantime-db-init:
+        condition: service_completed_successfully
+    environment:
+      <<: *leantime-env
+      ADMIN_EMAIL: ${LEANTIME_ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${LEANTIME_ADMIN_PASSWORD:-Password123}
+      ADMIN_FIRST_NAME: ${LEANTIME_ADMIN_FIRST_NAME:-Admin}
+      ADMIN_LAST_NAME: ${LEANTIME_ADMIN_LAST_NAME:-User}
+      COMPANY_NAME: ${LEANTIME_COMPANY:-docker-scripts}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        exec php bin/leantime db:migrate --no-interaction \
+          --email="$$ADMIN_EMAIL" --password="$$ADMIN_PASSWORD" \
+          --first-name="$$ADMIN_FIRST_NAME" --last-name="$$ADMIN_LAST_NAME" --company-name="$$COMPANY_NAME"
+    networks:
+      GroupNetwork:
+        ipv4_address: ${LEANTIME_INIT_IP:-172.20.29.81}
+  leantime:
+    image: leantime/leantime:${LEANTIME_VERSION:-3.17.0}
+    container_name: leantime
+    restart: unless-stopped
+    depends_on:
+      leantime-init:
+        condition: service_completed_successfully
+    environment: *leantime-env
+    # Runs as UID 1000 (www-data in the image), so its folders are in the CreateVolumes.sh own list
+    volumes:
+      - leantime_userfiles:/var/www/html/userfiles
+      - leantime_public_userfiles:/var/www/html/public/userfiles
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "-o", "/dev/null", "http://localhost:8080/"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    networks:
+      GroupNetwork:
+        ipv4_address: ${LEANTIME_IP:-172.20.29.82}
+        aliases:
+          - leantime
+    ports:
+      - "${LEANTIME_PORT:-8165}:8080" # UI + JSON-RPC API
+volumes:
+  leantime_userfiles:
+    name: leantime_userfiles
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ROOT_VOLUME_DIR:?run CreateVolumes.bat or CreateVolumes.sh first}/docker/volumes/Collaboration/Leantime/userfiles
+  leantime_public_userfiles:
+    name: leantime_public_userfiles
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${ROOT_VOLUME_DIR:?run CreateVolumes.bat or CreateVolumes.sh first}/docker/volumes/Collaboration/Leantime/public-userfiles
+networks:
+  GroupNetwork:
+    driver: bridge
+    external: true

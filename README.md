@@ -515,6 +515,23 @@ Every stack joins the external `GroupNetwork` bridge, **172.20.0.0/16**, with a 
 |Plane|Plane proxy| 172.20.29.40| <a href="https://plane.so/" target="_blank" rel="noopener noreferrer">https://plane.so/</a>|
 |Plane|Plane admin setup (one-shot)| 172.20.29.41| <a href="https://plane.so/" target="_blank" rel="noopener noreferrer">https://plane.so/</a>|
 |Plane|Plane RabbitMQ broker| 172.20.29.42| <a href="https://www.rabbitmq.com/" target="_blank" rel="noopener noreferrer">https://www.rabbitmq.com/</a>|
+|OpenProject|OpenProject DB setup (one-shot)| 172.20.29.50| <a href="https://www.openproject.org/" target="_blank" rel="noopener noreferrer">https://www.openproject.org/</a>|
+|OpenProject|OpenProject (all-in-one)| 172.20.29.51| <a href="https://www.openproject.org/" target="_blank" rel="noopener noreferrer">https://www.openproject.org/</a>|
+|Taiga|Taiga DB setup (one-shot)| 172.20.29.60| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Taiga|Taiga RabbitMQ broker| 172.20.29.61| <a href="https://www.rabbitmq.com/" target="_blank" rel="noopener noreferrer">https://www.rabbitmq.com/</a>|
+|Taiga|Taiga back (API)| 172.20.29.62| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Taiga|Taiga async (Celery)| 172.20.29.63| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Taiga|Taiga front| 172.20.29.64| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Taiga|Taiga events (websockets)| 172.20.29.65| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Taiga|Taiga protected (attachments)| 172.20.29.66| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Taiga|Taiga gateway (nginx)| 172.20.29.67| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Taiga|Taiga superuser setup (one-shot)| 172.20.29.68| <a href="https://taiga.io/" target="_blank" rel="noopener noreferrer">https://taiga.io/</a>|
+|Redmine|Redmine DB setup (one-shot)| 172.20.29.70| <a href="https://www.redmine.org/" target="_blank" rel="noopener noreferrer">https://www.redmine.org/</a>|
+|Redmine|Redmine| 172.20.29.71| <a href="https://www.redmine.org/" target="_blank" rel="noopener noreferrer">https://www.redmine.org/</a>|
+|Redmine|Redmine default data/admin setup (one-shot)| 172.20.29.72| <a href="https://www.redmine.org/" target="_blank" rel="noopener noreferrer">https://www.redmine.org/</a>|
+|Leantime|Leantime DB setup (one-shot)| 172.20.29.80| <a href="https://leantime.io/" target="_blank" rel="noopener noreferrer">https://leantime.io/</a>|
+|Leantime|Leantime installer/migrations (one-shot)| 172.20.29.81| <a href="https://leantime.io/" target="_blank" rel="noopener noreferrer">https://leantime.io/</a>|
+|Leantime|Leantime| 172.20.29.82| <a href="https://leantime.io/" target="_blank" rel="noopener noreferrer">https://leantime.io/</a>|
 
 ## DevTools (172.20.30.x)
 |Folder|Name|IP Address|URL|
